@@ -53,12 +53,13 @@ export function setDevtoolsHook(hook: DevtoolsHook, target: any) {
     // handle late devtools injection - only do this if we are in an actual
     // browser environment to avoid the timer handle stalling test runner exit
     // (#4815)
-    // eslint-disable-next-line no-restricted-globals
+    /* eslint-disable no-restricted-globals */
     typeof window !== 'undefined' &&
     // some envs mock window but not fully
     window.HTMLElement &&
     // also exclude jsdom
     !window.navigator?.userAgent?.includes('jsdom')
+    /* eslint-enable no-restricted-globals */
   ) {
     const replay = (target.__VUE_DEVTOOLS_HOOK_REPLAY__ =
       target.__VUE_DEVTOOLS_HOOK_REPLAY__ || [])
