@@ -5,6 +5,7 @@ import {
   createVaporApp,
   createVaporSSRApp,
   defineVaporComponent,
+  installVaporComponentTransform,
   template,
   vaporInteropPlugin,
   withVaporDirectives,
@@ -14,6 +15,7 @@ import {
   type Plugin,
   createApp,
   currentInstance,
+  h,
   inject,
   nextTick,
   onMounted,
@@ -551,6 +553,114 @@ describe('api: createVaporApp', () => {
     expect(html()).toBe('<div>local</div>')
     expect(console.warn).not.toHaveBeenCalled()
     app.unmount()
+  })
+
+  test('transforms a Vapor child in only the app that installed the transform', async () => {
+    const show = ref(false)
+    const Child = compile('<template><p>real</p></template>', show)
+    const Replacement = compile('<template><p>replacement</p></template>', show)
+    const Root = compile(
+      `<script setup>const { Child } = _components; const show = _data</script>` +
+        `<template><main><Child v-if="show" /></main></template>`,
+      show,
+      { Child },
+    )
+    const transformedApp = createVaporApp(Root)
+    const plainApp = createVaporApp(Root)
+    const transformedHost = document.createElement('div')
+    const plainHost = document.createElement('div')
+    const transform = vi.fn(() => Replacement)
+    installVaporComponentTransform!(transformedApp, transform)
+
+    transformedApp.mount(transformedHost)
+    plainApp.mount(plainHost)
+    try {
+      expect(transformedHost.querySelector('main')).not.toBeNull()
+      expect(transform).not.toHaveBeenCalled()
+
+      show.value = true
+      await nextTick()
+      expect(transform).toHaveBeenCalledExactlyOnceWith(Child)
+      expect(transformedHost.textContent).toBe('replacement')
+      expect(plainHost.textContent).toBe('real')
+    } finally {
+      plainApp.unmount()
+      transformedApp.unmount()
+    }
+  })
+
+  test('leaves hydrated and VDOM-owned Vapor children unchanged', () => {
+    const data = ref(null)
+    const Child = compile('<template><p>real</p></template>', data)
+    const Replacement = compile('<template><p>replacement</p></template>', data)
+    const Root = compile(
+      `<script setup>const { Child } = _components</script>` +
+        `<template><main><Child /></main></template>`,
+      data,
+      { Child },
+    )
+    const hydrationHost = document.createElement('div')
+    hydrationHost.innerHTML = '<main><p>real</p></main>'
+    const retainedChild = hydrationHost.querySelector('p')
+    const vdomHost = document.createElement('div')
+    const hydrationApp = createVaporSSRApp(Root)
+    const vdomApp = createApp({ render: () => h(Child) }).use(
+      vaporInteropPlugin,
+    )
+    const transform = vi.fn(() => Replacement)
+    installVaporComponentTransform!(hydrationApp, transform)
+    installVaporComponentTransform!(vdomApp, transform)
+
+    hydrationApp.mount(hydrationHost)
+    vdomApp.mount(vdomHost)
+    try {
+      expect(transform).not.toHaveBeenCalled()
+      expect(hydrationHost.querySelector('p')).toBe(retainedChild)
+      expect(vdomHost.textContent).toBe('real')
+    } finally {
+      vdomApp.unmount()
+      hydrationApp.unmount()
+    }
+  })
+
+  test('skips the transform during hydration mismatch recovery but applies it on later updates', async () => {
+    const data = ref({ first: true, later: false })
+    const setup = vi.fn()
+    const Child = compile(
+      '<script setup>_components.setup()</script><template><p>real</p></template>',
+      data,
+      { setup },
+    )
+    const Replacement = compile('<template><p>replacement</p></template>', data)
+    const Root = compile(
+      '<script setup>const { Child } = _components; const data = _data</script>' +
+        '<template><main><div v-if="data.first"><Child /></div>' +
+        '<div v-else>other branch</div><section v-if="data.later"><Child /></section>' +
+        '</main></template>',
+      data,
+      { Child },
+    )
+    const host = document.createElement('div')
+    host.innerHTML = '<main><!--[1--><div>other branch</div><!--]--></main>'
+    const app = createVaporSSRApp(Root)
+    const transform = vi.fn(() => Replacement)
+    installVaporComponentTransform!(app, transform)
+    app.mount(host)
+    try {
+      expect('Hydration node mismatch').toHaveBeenWarned()
+      expect(transform).not.toHaveBeenCalled()
+      expect(setup).toHaveBeenCalledTimes(1)
+      expect(host.querySelector('main > div')!.textContent).toBe('real')
+      expect(host.querySelector('section')).toBeNull()
+
+      data.value.later = true
+      await nextTick()
+      expect(transform).toHaveBeenCalledExactlyOnceWith(Child)
+      expect(setup).toHaveBeenCalledTimes(1)
+      expect(host.querySelector('section')!.textContent).toBe('replacement')
+    } finally {
+      app.unmount()
+    }
   })
 
   test.each([false, true])(

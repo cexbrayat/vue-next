@@ -150,6 +150,7 @@ import {
   isClaimedAnchor,
   isComment,
   isHydrating,
+  isInHydrationPass,
   isRangeEnd,
   isRecreatedNode,
   isSingleRootHere,
@@ -401,6 +402,13 @@ export function createComponent(
       `\nComponent that was made reactive: `,
       component,
     )
+  }
+
+  if (__DEV__ && !managedMount) {
+    const transform = appContext.transformVaporComponent
+    if (transform && !isInHydrationPass()) {
+      component = transform(component) as VaporComponent
+    }
   }
 
   // A component created while rendering a v-once region receives frozen

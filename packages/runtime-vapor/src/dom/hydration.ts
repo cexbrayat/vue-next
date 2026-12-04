@@ -104,6 +104,12 @@ export function withHydratingSlotFallback(fn: () => void): void {
 let isOptimized = false
 
 let hydrationDepth = 0
+
+// Unlike isHydrating, this stays true during client-side mismatch recovery.
+export function isInHydrationPass(): boolean {
+  return hydrationDepth > 0
+}
+
 // dev-only: cursors handed out but not yet handed back, checked when the
 // outermost hydration pass finishes. A leaked cursor means some enclosing
 // scope never had its resume point restored, which shows up far away as a

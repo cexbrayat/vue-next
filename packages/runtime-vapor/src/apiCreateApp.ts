@@ -11,6 +11,7 @@ import {
   type AppMountFn,
   type AppUnmountFn,
   type CreateAppFunction,
+  type GenericAppContext,
   createAppAPI,
   flushOnAppMount,
   getNextUid,
@@ -28,6 +29,18 @@ import { setIsHydratingEnabled, withHydration } from './dom/hydration'
 
 let _createApp: CreateAppFunction<ParentNode, VaporComponent>
 const rootInstances = new WeakMap<App, VaporComponentInstance>()
+
+/** @internal Installs the development-only component transform used by test-utils. */
+export const installVaporComponentTransform:
+  | ((
+      app: App,
+      transform: NonNullable<GenericAppContext['transformVaporComponent']>,
+    ) => void)
+  | undefined = __DEV__
+  ? (app, transform) => {
+      app._context.transformVaporComponent = transform
+    }
+  : undefined
 
 // a root never inherits an instance left current by another app, e.g. one
 // whose setup threw without an errorHandler
